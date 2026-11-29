@@ -1,17 +1,30 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { addDoc, collection, deleteDoc, doc, getDocs, query, where } from 'firebase/firestore'
 import InputField from '../components/InputField'
 import { useAuth } from '../AuthContext'
 import type { EditableProfile } from '../AuthContext'
+import { db } from '../firebase'
 import { categories } from '../data/services'
 
 type ProfileErrors = Partial<Record<keyof EditableProfile, string>>
 
+type MySkill = {
+  id: string
+  title: string
+  category: string
+  price: string
+  description: string
+  ownerId: string
+  ownerName: string
+  createdAt: number
+}
+
 const skillCategories = categories.filter((category) => category !== 'All')
 
 function ProfilePage() {
-  const { user, profile, loading, saveProfile, saveSkills } = useAuth()
+  const { user, profile, loading, saveProfile } = useAuth()
 
   const [draft, setDraft] = useState<EditableProfile>({
     fullName: '',
@@ -25,11 +38,42 @@ function ProfilePage() {
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
 
+  const [mySkills, setMySkills] = useState<MySkill[]>([])
+  const [skillsLoading, setSkillsLoading] = useState(true)
   const [skillTitle, setSkillTitle] = useState('')
   const [skillCategory, setSkillCategory] = useState(skillCategories[0])
   const [skillPrice, setSkillPrice] = useState('')
+  const [skillDescription, setSkillDescription] = useState('')
   const [skillError, setSkillError] = useState('')
   const [skillSaving, setSkillSaving] = useState(false)
+
+  useEffect(() => {
+    if (!user) {
+      setSkillsLoading(false)
+      return
+    }
+
+    const loadSkills = async () => {
+      try {
+        const snap = await getDocs(
+          query(collection(db, 'skills'), where('ownerId', '==', user.uid))
+        )
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<MySkill, 'id'>),
+        }))
+        list.sort((a, b) => b.createdAt - a.createdAt)
+        setMySkills(list)
+      } catch (error) {
+        console.error(error)
+        setSkillError('Could not load your skills.')
+      } finally {
+        setSkillsLoading(false)
+      }
+    }
+
+    loadSkills()
+  }, [user])
 
   if (loading) {
     return <p className="p-12 text-center text-gray-600">Loading...</p>
@@ -59,8 +103,6 @@ function ProfilePage() {
       </p>
     )
   }
-
-  const skills = profile.skills ?? []
 
   const initials = profile.fullName
     .split(' ')
@@ -136,6 +178,7 @@ function ProfilePage() {
   const handleAddSkill = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const title = skillTitle.trim()
+    const description = skillDescription.trim()
 
     if (title === '') {
       setSkillError('Skill name is required')
@@ -145,11 +188,15 @@ function ProfilePage() {
       setSkillError('Skill name must be 60 characters or less')
       return
     }
-    if (skills.length >= 20) {
+    if (description.length > 120) {
+      setSkillError('Description must be 120 characters or less')
+      return
+    }
+    if (mySkills.length >= 20) {
       setSkillError('You can add up to 20 skills')
       return
     }
-    if (skills.some((skill) => skill.title.toLowerCase() === title.toLowerCase())) {
+    if (mySkills.some((skill) => skill.title.toLowerCase() === title.toLowerCase())) {
       setSkillError('You already added this skill')
       return
     }
@@ -157,17 +204,20 @@ function ProfilePage() {
     setSkillError('')
     setSkillSaving(true)
     try {
-      await saveSkills([
-        ...skills,
-        {
-          id: String(Date.now()),
-          title,
-          category: skillCategory,
-          price: skillPrice.trim(),
-        },
-      ])
+      const newSkill = {
+        title,
+        category: skillCategory,
+        price: skillPrice.trim(),
+        description,
+        ownerId: user.uid,
+        ownerName: profile.fullName,
+        createdAt: Date.now(),
+      }
+      const ref = await addDoc(collection(db, 'skills'), newSkill)
+      setMySkills([{ id: ref.id, ...newSkill }, ...mySkills])
       setSkillTitle('')
       setSkillPrice('')
+      setSkillDescription('')
     } catch (error) {
       console.error(error)
       setSkillError('Could not save the skill. Please try again.')
@@ -179,7 +229,8 @@ function ProfilePage() {
   const removeSkill = async (id: string) => {
     setSkillError('')
     try {
-      await saveSkills(skills.filter((skill) => skill.id !== id))
+      await deleteDoc(doc(db, 'skills', id))
+      setMySkills(mySkills.filter((skill) => skill.id !== id))
     } catch (error) {
       console.error(error)
       setSkillError('Could not remove the skill. Please try again.')
@@ -300,7 +351,7 @@ function ProfilePage() {
 
         <div className="mt-6 grid grid-cols-3 gap-4 text-center">
           <div className="bg-white p-6 rounded-2xl border border-gray-200">
-            <p className="font-serif text-3xl font-bold text-blue-950">{skills.length}</p>
+            <p className="font-serif text-3xl font-bold text-blue-950">{mySkills.length}</p>
             <p className="mt-1 text-sm text-gray-500">Skills Offered</p>
           </div>
           <div className="bg-white p-6 rounded-2xl border border-gray-200">
@@ -315,7 +366,7 @@ function ProfilePage() {
 
         <h2 className="mt-12 font-serif text-3xl font-bold text-blue-950">My Skills</h2>
         <p className="mt-1 text-sm text-gray-500">
-          Add the skills you can offer to others on campus.
+          Add the skills you can offer. They will be visible to everyone on Browse Services.
         </p>
 
         <form
@@ -352,6 +403,15 @@ function ProfilePage() {
             />
           </div>
 
+          <div className="mt-4">
+            <InputField
+              label="Short description (optional)"
+              value={skillDescription}
+              onChange={setSkillDescription}
+              placeholder="What will you help others with?"
+            />
+          </div>
+
           {skillError && (
             <p className="mt-4 p-3 rounded-lg bg-red-50 text-red-700 text-sm">{skillError}</p>
           )}
@@ -365,14 +425,17 @@ function ProfilePage() {
           </button>
         </form>
 
-        {skills.length > 0 ? (
+        {skillsLoading ? (
+          <p className="mt-6 text-gray-600">Loading your skills...</p>
+        ) : mySkills.length > 0 ? (
           <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-6">
-            {skills.map((skill) => (
+            {mySkills.map((skill) => (
               <div key={skill.id} className="bg-white p-6 rounded-2xl border border-gray-200">
                 <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-900 text-xs font-semibold">
                   {skill.category}
                 </span>
                 <h3 className="mt-4 text-xl font-semibold text-gray-900">{skill.title}</h3>
+                {skill.description && <p className="mt-2 text-gray-600">{skill.description}</p>}
                 {skill.price && <p className="mt-2 font-semibold text-blue-950">{skill.price}</p>}
                 <button
                   onClick={() => removeSkill(skill.id)}

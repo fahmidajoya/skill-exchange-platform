@@ -1,21 +1,29 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { services, categories } from '../data/services'
+import type { ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { categories } from '../data/services'
+import { useSkills } from '../useSkills'
 import ServiceCard from '../components/ServiceCard'
 
 function BrowsePage() {
   const [searchParams] = useSearchParams()
+  const { skills, loading, error } = useSkills()
+
+  const categoryFromUrl = searchParams.get('category') ?? ''
   const [searchText, setSearchText] = useState(searchParams.get('search') ?? '')
-  const [selectedCategory, setSelectedCategory] = useState('All')
+  const [selectedCategory, setSelectedCategory] = useState(
+    categories.includes(categoryFromUrl) ? categoryFromUrl : 'All'
+  )
 
-  const filteredServices = services.filter((service) => {
-    const matchesCategory = selectedCategory === 'All' || service.category === selectedCategory
+  const text = searchText.trim().toLowerCase()
 
-    const text = searchText.toLowerCase()
+  const filteredSkills = skills.filter((skill) => {
+    const matchesCategory = selectedCategory === 'All' || skill.category === selectedCategory
     const matchesSearch =
-      service.title.toLowerCase().includes(text) ||
-      service.provider.toLowerCase().includes(text) ||
-      service.description.toLowerCase().includes(text)
+      text === '' ||
+      skill.title.toLowerCase().includes(text) ||
+      skill.ownerName.toLowerCase().includes(text) ||
+      (skill.description ?? '').toLowerCase().includes(text)
 
     return matchesCategory && matchesSearch
   })
@@ -23,6 +31,44 @@ function BrowsePage() {
   const clearFilters = () => {
     setSearchText('')
     setSelectedCategory('All')
+  }
+
+  let content: ReactNode
+
+  if (loading) {
+    content = <p className="mt-8 text-gray-600">Loading services...</p>
+  } else if (error) {
+    content = <p className="mt-8 p-3 rounded-lg bg-red-50 text-red-700 text-sm">{error}</p>
+  } else if (skills.length === 0) {
+    content = (
+      <div className="mt-8 p-10 bg-white rounded-2xl border border-gray-200 text-center">
+        <p className="text-lg font-medium text-gray-900">No services have been added yet</p>
+        <p className="mt-2 text-gray-600">Be the first to offer a skill on campus.</p>
+        <Link to="/profile" className="inline-block mt-4 text-blue-900 font-medium hover:underline">
+          Add your skill from your profile
+        </Link>
+      </div>
+    )
+  } else if (filteredSkills.length === 0) {
+    content = (
+      <div className="mt-8 p-10 bg-white rounded-2xl border border-gray-200 text-center">
+        <p className="text-lg font-medium text-gray-900">No services match your search</p>
+        <button onClick={clearFilters} className="mt-4 text-blue-900 font-medium hover:underline">
+          Clear filters
+        </button>
+      </div>
+    )
+  } else {
+    content = (
+      <>
+        <p className="mt-6 text-sm text-gray-500">{filteredSkills.length} services found</p>
+        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredSkills.map((skill) => (
+            <ServiceCard key={skill.id} skill={skill} />
+          ))}
+        </div>
+      </>
+    )
   }
 
   return (
@@ -55,22 +101,7 @@ function BrowsePage() {
           ))}
         </div>
 
-        <p className="mt-6 text-sm text-gray-500">{filteredServices.length} services found</p>
-
-        {filteredServices.length > 0 ? (
-          <div className="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredServices.map((service) => (
-              <ServiceCard key={service.id} service={service} />
-            ))}
-          </div>
-        ) : (
-          <div className="mt-8 p-10 bg-white rounded-2xl border border-gray-200 text-center">
-            <p className="text-lg font-medium text-gray-900">No services match your search</p>
-            <button onClick={clearFilters} className="mt-4 text-blue-900 font-medium hover:underline">
-              Clear filters
-            </button>
-          </div>
-        )}
+        {content}
       </div>
     </div>
   )
