@@ -1,9 +1,32 @@
+import { categories } from '../data/services'
+import { useSkills } from '../useSkills'
+import { useTestimonials } from '../useTestimonials'
+
 function StatsBar() {
+  const { skills, loading: skillsLoading } = useSkills()
+  const { testimonials, loading: testimonialsLoading } = useTestimonials()
+
+  const activeSkills = skills.filter((skill) => skill.status !== 'Rejected')
+  const providerCount = new Set(activeSkills.map((skill) => skill.ownerId)).size
+  const categoryCount = categories.filter((category) => category !== 'All').length
+
   const stats = [
-    { number: '238', label: 'Registered Providers' },
-    { number: '412', label: 'Active Listings' },
-    { number: '1,840', label: 'Completed Projects' },
-    { number: '14', label: 'Campus Departments' },
+    {
+      number: skillsLoading ? '…' : String(providerCount),
+      label: 'Active Providers',
+    },
+    {
+      number: skillsLoading ? '…' : String(activeSkills.length),
+      label: 'Active Listings',
+    },
+    {
+      number: String(categoryCount),
+      label: 'Skill Categories',
+    },
+    {
+      number: testimonialsLoading ? '…' : String(testimonials.length),
+      label: 'Campus Reviews',
+    },
   ]
 
   return (

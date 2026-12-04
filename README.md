@@ -7,11 +7,11 @@ A web-based platform for a university campus where students and faculty can offe
 
 ## Features
 
-- **Home page:** hero section with search box, statistics, browse by category, how it works, testimonials and call to action
+- **Home page:** hero section with search box, live platform statistics, browse by category with live counts, how it works, real campus testimonials from Firestore, and call to action
 - **Authentication:** Sign Up, Log In and Log Out with Firebase Authentication
-- **User profile:** stored in Cloud Firestore; users can view and edit their name, role, department and bio
-- **Browse Services:** 12 sample services with live search and category filter
-- **Admin Panel:** manage users (suspend or activate) and listings (approve, reject, delete). Only users with `isAdmin = true` can open it
+- **User profile:** stored in Cloud Firestore; users can edit their profile, publish/remove skills, and post/update/remove a testimonial
+- **Browse Services:** live services loaded from Cloud Firestore with search, category filter, provider role/department, and direct email contact
+- **Admin Panel:** manage real Firestore skill listings (approve, reject, delete), moderate reviews, and view active providers/users. Only users with `isAdmin = true` can open it
 - **Form validation:** clear error messages for empty fields, invalid email, short passwords and mismatched passwords
 - **Client-side routing:** page changes without reloading the whole site
 
@@ -87,9 +87,8 @@ service cloud.firestore {
 
 ## Current Limitations
 
-- The services in **Browse Services**, the users and listings in the **Admin Panel**, and the sample listings on the **Profile** page are demo data. They are not stored in the database yet.
-- Actions in the Admin Panel (suspend, approve, delete) change only the page on screen and are not saved.
-- Only user profiles are stored in Firestore.
+- Direct provider contact uses the provider's registered campus email (`mailto:` / copy email) rather than an in-app real-time chat thread.
+- Listing all registered accounts in the Admin Panel requires admin read permission on the `users` collection in Firestore Security Rules; otherwise, it falls back to displaying active providers from published skill listings.
 - There is no password reset and no email verification yet.
 
 ## Testing

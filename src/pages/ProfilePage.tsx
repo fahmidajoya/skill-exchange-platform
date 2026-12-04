@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { addDoc, collection, deleteDoc, doc, getDocs, query, where } from 'firebase/firestore'
+import { addDoc, collection, deleteDoc, doc, getDocs, query, updateDoc, where } from 'firebase/firestore'
 import InputField from '../components/InputField'
 import { useAuth } from '../AuthContext'
 import type { EditableProfile } from '../AuthContext'
 import { db } from '../firebase'
 import { categories } from '../data/services'
-
+import MyTestimonial from '../components/MyTestimonial'
 type ProfileErrors = Partial<Record<keyof EditableProfile, string>>
 
 type MySkill = {
@@ -18,6 +18,10 @@ type MySkill = {
   description: string
   ownerId: string
   ownerName: string
+  ownerEmail?: string
+  ownerRole?: string
+  ownerDepartment?: string
+  status?: 'Pending' | 'Approved' | 'Rejected'
   createdAt: number
 }
 
@@ -48,10 +52,7 @@ function ProfilePage() {
   const [skillSaving, setSkillSaving] = useState(false)
 
   useEffect(() => {
-    if (!user) {
-      setSkillsLoading(false)
-      return
-    }
+    if (!user) return
 
     const loadSkills = async () => {
       try {
@@ -159,12 +160,30 @@ function ProfilePage() {
 
     setSaving(true)
     try {
-      await saveProfile({
+      const cleaned = {
         fullName: draft.fullName.trim(),
         role: draft.role,
         department: draft.department.trim(),
         bio: draft.bio.trim(),
-      })
+      }
+      await saveProfile(cleaned)
+      await Promise.all(
+        mySkills.map((skill) =>
+          updateDoc(doc(db, 'skills', skill.id), {
+            ownerName: cleaned.fullName,
+            ownerRole: cleaned.role,
+            ownerDepartment: cleaned.department,
+          })
+        )
+      )
+      setMySkills((prev) =>
+        prev.map((skill) => ({
+          ...skill,
+          ownerName: cleaned.fullName,
+          ownerRole: cleaned.role,
+          ownerDepartment: cleaned.department,
+        }))
+      )
       setIsEditing(false)
       setMessage('Profile saved to the database.')
     } catch (error) {
@@ -211,6 +230,10 @@ function ProfilePage() {
         description,
         ownerId: user.uid,
         ownerName: profile.fullName,
+        ownerEmail: profile.email,
+        ownerRole: profile.role,
+        ownerDepartment: profile.department,
+        status: 'Approved' as const,
         createdAt: Date.now(),
       }
       const ref = await addDoc(collection(db, 'skills'), newSkill)
@@ -349,18 +372,20 @@ function ProfilePage() {
           )}
         </div>
 
-        <div className="mt-6 grid grid-cols-3 gap-4 text-center">
+        <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
           <div className="bg-white p-6 rounded-2xl border border-gray-200">
             <p className="font-serif text-3xl font-bold text-blue-950">{mySkills.length}</p>
             <p className="mt-1 text-sm text-gray-500">Skills Offered</p>
           </div>
           <div className="bg-white p-6 rounded-2xl border border-gray-200">
-            <p className="font-serif text-3xl font-bold text-blue-950">0</p>
-            <p className="mt-1 text-sm text-gray-500">Completed Projects</p>
+            <p className="font-serif text-3xl font-bold text-blue-950">
+              {new Set(mySkills.map((skill) => skill.category)).size}
+            </p>
+            <p className="mt-1 text-sm text-gray-500">Categories Covered</p>
           </div>
           <div className="bg-white p-6 rounded-2xl border border-gray-200">
-            <p className="font-serif text-3xl font-bold text-blue-950">—</p>
-            <p className="mt-1 text-sm text-gray-500">Average Rating</p>
+            <p className="font-serif text-3xl font-bold text-blue-950">{profile.role}</p>
+            <p className="mt-1 text-sm text-gray-500">Campus Role</p>
           </div>
         </div>
 
@@ -399,7 +424,7 @@ function ProfilePage() {
               label="Price (optional)"
               value={skillPrice}
               onChange={setSkillPrice}
-              placeholder="For example: From ₵35"
+              placeholder="For example: From ৳500"
             />
           </div>
 
@@ -451,9 +476,12 @@ function ProfilePage() {
             You have not added any skills yet.
           </div>
         )}
+
+        <MyTestimonial />
       </div>
     </div>
   )
 }
 
 export default ProfilePage
+

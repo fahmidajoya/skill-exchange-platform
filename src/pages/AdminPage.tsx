@@ -1,89 +1,146 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { collection, deleteDoc, doc, getDocs, updateDoc } from 'firebase/firestore'
+import { db } from '../firebase'
+import type { ListingStatus, SkillListing, Testimonial } from '../data/services'
 
-type UserStatus = 'Active' | 'Suspended'
-type ListingStatus = 'Pending' | 'Approved' | 'Rejected'
 type ListingFilter = 'All' | ListingStatus
-type Tab = 'users' | 'listings'
+type Tab = 'listings' | 'reviews' | 'users'
 
 type AdminUser = {
-  id: number
-  name: string
+  id: string
+  fullName: string
   email: string
   role: string
-  status: UserStatus
+  department?: string
+  isAdmin?: boolean
 }
 
-type AdminListing = {
-  id: number
-  title: string
-  provider: string
-  category: string
-  status: ListingStatus
-}
-
-const initialUsers: AdminUser[] = [
-  { id: 1, name: 'Amara Diallo', email: 'amara@university.edu', role: 'Student', status: 'Active' },
-  { id: 2, name: 'Kofi Mensah', email: 'kofi@university.edu', role: 'Student', status: 'Active' },
-  { id: 3, name: 'Dr. Esi Owusu', email: 'esi@university.edu', role: 'Faculty', status: 'Active' },
-  { id: 4, name: 'Nadia Rahman', email: 'nadia@university.edu', role: 'Student', status: 'Active' },
-  { id: 5, name: 'Rafiq Hasan', email: 'rafiq@university.edu', role: 'Student', status: 'Suspended' },
-  { id: 6, name: 'Tania Akter', email: 'tania@university.edu', role: 'Student', status: 'Active' },
-  { id: 7, name: 'Farhan Ahmed', email: 'farhan@university.edu', role: 'Faculty', status: 'Active' },
-  { id: 8, name: 'Lamia Sultana', email: 'lamia@university.edu', role: 'Student', status: 'Suspended' },
-]
-
-const initialListings: AdminListing[] = [
-  { id: 1, title: 'Logo and Poster Design', provider: 'Nadia Rahman', category: 'Art & Beauty', status: 'Approved' },
-  { id: 2, title: 'Bridal and Party Makeup', provider: 'Tania Akter', category: 'Art & Beauty', status: 'Pending' },
-  { id: 3, title: 'Video Editing for YouTube', provider: 'Kofi Mensah', category: 'Media & Content', status: 'Approved' },
-  { id: 4, title: 'Podcast Editing', provider: 'Sadia Islam', category: 'Media & Content', status: 'Pending' },
-  { id: 5, title: 'Python Tutoring', provider: 'Amara Diallo', category: 'Academic & Tech', status: 'Approved' },
-  { id: 6, title: 'UI Design Mentoring', provider: 'Farhan Ahmed', category: 'Academic & Tech', status: 'Pending' },
-  { id: 7, title: 'Custom Fashion Design', provider: 'Lamia Sultana', category: 'Creative & Craft', status: 'Rejected' },
-  { id: 8, title: 'Handmade Jewelry', provider: 'Priya Das', category: 'Creative & Craft', status: 'Approved' },
-]
-
-const listingFilters: ListingFilter[] = ['All', 'Pending', 'Approved', 'Rejected']
+const listingFilters: ListingFilter[] = ['All', 'Approved', 'Pending', 'Rejected']
 
 const badgeClass = (status: string) => {
-  if (status === 'Active' || status === 'Approved') return 'bg-green-50 text-green-700'
-  if (status === 'Pending') return 'bg-yellow-50 text-yellow-700'
-  return 'bg-red-50 text-red-700'
+  if (status === 'Approved' || status === 'Admin') return 'bg-green-50 text-green-700'
+  if (status === 'Pending' || status === 'Faculty') return 'bg-yellow-50 text-yellow-700'
+  if (status === 'Rejected') return 'bg-red-50 text-red-700'
+  return 'bg-blue-50 text-blue-900'
 }
 
 function AdminPage() {
-  const [tab, setTab] = useState<Tab>('users')
-  const [users, setUsers] = useState<AdminUser[]>(initialUsers)
-  const [listings, setListings] = useState<AdminListing[]>(initialListings)
+  const [tab, setTab] = useState<Tab>('listings')
+  const [listings, setListings] = useState<SkillListing[]>([])
+  const [testimonials, setTestimonials] = useState<Testimonial[]>([])
+  const [users, setUsers] = useState<AdminUser[]>([])
+  const [usersRestricted, setUsersRestricted] = useState(false)
   const [listingFilter, setListingFilter] = useState<ListingFilter>('All')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [actionError, setActionError] = useState('')
 
-  const suspendedCount = users.filter((user) => user.status === 'Suspended').length
-  const pendingCount = listings.filter((listing) => listing.status === 'Pending').length
-  const approvedCount = listings.filter((listing) => listing.status === 'Approved').length
+  useEffect(() => {
+    const loadAdminData = async () => {
+      try {
+        const [skillsSnap, testimonialsSnap] = await Promise.all([
+          getDocs(collection(db, 'skills')),
+          getDocs(collection(db, 'testimonials')),
+        ])
+
+        const skillsList = skillsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<SkillListing, 'id'>),
+        }))
+        skillsList.sort((a, b) => b.createdAt - a.createdAt)
+        setListings(skillsList)
+
+        const reviewsList = testimonialsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Testimonial, 'id'>),
+        }))
+        reviewsList.sort((a, b) => b.createdAt - a.createdAt)
+        setTestimonials(reviewsList)
+
+        try {
+          const usersSnap = await getDocs(collection(db, 'users'))
+          const usersList = usersSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<AdminUser, 'id'>),
+          }))
+          setUsers(usersList)
+        } catch {
+          setUsersRestricted(true)
+        }
+      } catch (err) {
+        console.error(err)
+        setError('Could not load data from Firestore.')
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadAdminData()
+  }, [])
+
+  const getStatus = (listing: SkillListing): ListingStatus => listing.status ?? 'Approved'
+
+  const approvedCount = listings.filter((listing) => getStatus(listing) === 'Approved').length
+  const pendingCount = listings.filter((listing) => getStatus(listing) === 'Pending').length
+  const rejectedCount = listings.filter((listing) => getStatus(listing) === 'Rejected').length
 
   const filteredListings = listings.filter(
-    (listing) => listingFilter === 'All' || listing.status === listingFilter
+    (listing) => listingFilter === 'All' || getStatus(listing) === listingFilter
   )
 
-  const toggleUserStatus = (id: number) => {
-    setUsers(
-      users.map((user) =>
-        user.id === id
-          ? { ...user, status: user.status === 'Active' ? 'Suspended' : 'Active' }
-          : user
+  const setListingStatus = async (id: string, status: ListingStatus) => {
+    setActionError('')
+    try {
+      await updateDoc(doc(db, 'skills', id), { status })
+      setListings((prev) =>
+        prev.map((listing) => (listing.id === id ? { ...listing, status } : listing))
       )
-    )
-  }
-
-  const setListingStatus = (id: number, status: ListingStatus) => {
-    setListings(listings.map((listing) => (listing.id === id ? { ...listing, status } : listing)))
-  }
-
-  const deleteListing = (id: number) => {
-    if (window.confirm('Are you sure you want to delete this listing?')) {
-      setListings(listings.filter((listing) => listing.id !== id))
+    } catch (err) {
+      console.error(err)
+      setActionError('Could not update listing status. Check Firestore admin permissions.')
     }
   }
+
+  const deleteListing = async (id: string) => {
+    if (!window.confirm('Are you sure you want to delete this listing?')) return
+    setActionError('')
+    try {
+      await deleteDoc(doc(db, 'skills', id))
+      setListings((prev) => prev.filter((listing) => listing.id !== id))
+    } catch (err) {
+      console.error(err)
+      setActionError('Could not delete listing. Check Firestore admin permissions.')
+    }
+  }
+
+  const deleteReview = async (id: string) => {
+    if (!window.confirm('Are you sure you want to remove this review?')) return
+    setActionError('')
+    try {
+      await deleteDoc(doc(db, 'testimonials', id))
+      setTestimonials((prev) => prev.filter((item) => item.id !== id))
+    } catch (err) {
+      console.error(err)
+      setActionError('Could not remove review. Check Firestore admin permissions.')
+    }
+  }
+
+  const derivedProviders = Array.from(
+    new Map(
+      listings.map((item) => [
+        item.ownerId,
+        {
+          id: item.ownerId,
+          fullName: item.ownerName,
+          email: item.ownerEmail || 'Not attached',
+          role: item.ownerRole || 'Member',
+          department: item.ownerDepartment || '—',
+        },
+      ])
+    ).values()
+  )
+
+  const visibleUsers = usersRestricted ? derivedProviders : users
 
   const tabClass = (name: Tab) =>
     `px-5 py-2 rounded-lg font-medium ${
@@ -93,17 +150,19 @@ function AdminPage() {
     }`
 
   const stats = [
-    { label: 'Total Users', value: users.length },
-    { label: 'Suspended Users', value: suspendedCount },
-    { label: 'Pending Listings', value: pendingCount },
-    { label: 'Approved Listings', value: approvedCount },
+    { label: 'Total Listings', value: loading ? '…' : listings.length },
+    { label: 'Approved Listings', value: loading ? '…' : approvedCount },
+    { label: 'Pending / Rejected', value: loading ? '…' : pendingCount + rejectedCount },
+    { label: 'Campus Reviews', value: loading ? '…' : testimonials.length },
   ]
 
   return (
     <div className="bg-gray-50 px-8 py-12">
       <div className="max-w-6xl mx-auto">
         <h1 className="font-serif text-4xl font-bold text-blue-950">Admin Panel</h1>
-        <p className="mt-2 text-gray-600">Manage users and service listings on campus</p>
+        <p className="mt-2 text-gray-600">
+          Manage real service listings, reviews, and providers stored in Firestore
+        </p>
 
         <div className="mt-8 grid grid-cols-2 md:grid-cols-4 gap-4">
           {stats.map((stat) => (
@@ -114,129 +173,196 @@ function AdminPage() {
           ))}
         </div>
 
-        <div className="mt-8 flex gap-3">
-          <button onClick={() => setTab('users')} className={tabClass('users')}>
-            Users
-          </button>
+        {error && <p className="mt-6 p-3 rounded-lg bg-red-50 text-red-700 text-sm">{error}</p>}
+        {actionError && (
+          <p className="mt-6 p-3 rounded-lg bg-red-50 text-red-700 text-sm">{actionError}</p>
+        )}
+
+        <div className="mt-8 flex flex-wrap gap-3">
           <button onClick={() => setTab('listings')} className={tabClass('listings')}>
-            Listings
+            Listings ({listings.length})
+          </button>
+          <button onClick={() => setTab('reviews')} className={tabClass('reviews')}>
+            Reviews ({testimonials.length})
+          </button>
+          <button onClick={() => setTab('users')} className={tabClass('users')}>
+            Providers & Users ({visibleUsers.length})
           </button>
         </div>
 
-        {tab === 'users' && (
-          <div className="mt-6 bg-white rounded-2xl border border-gray-200 overflow-x-auto">
-            <table className="w-full text-left">
-              <thead className="bg-gray-50 text-sm text-gray-500">
-                <tr>
-                  <th className="px-4 py-3">Name</th>
-                  <th className="px-4 py-3">Email</th>
-                  <th className="px-4 py-3">Role</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map((user) => (
-                  <tr key={user.id} className="border-t border-gray-200">
-                    <td className="px-4 py-3 font-medium text-gray-900">{user.name}</td>
-                    <td className="px-4 py-3 text-gray-600">{user.email}</td>
-                    <td className="px-4 py-3 text-gray-600">{user.role}</td>
-                    <td className="px-4 py-3">
-                      <span className={`px-3 py-1 rounded-full text-xs font-semibold ${badgeClass(user.status)}`}>
-                        {user.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <button
-                        onClick={() => toggleUserStatus(user.id)}
-                        className="text-sm font-medium text-blue-900 hover:underline"
-                      >
-                        {user.status === 'Active' ? 'Suspend' : 'Activate'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        {loading ? (
+          <p className="mt-6 text-gray-600">Loading Firestore data...</p>
+        ) : (
+          <>
+            {tab === 'listings' && (
+              <div className="mt-6">
+                <div className="flex flex-wrap gap-3">
+                  {listingFilters.map((filter) => (
+                    <button
+                      key={filter}
+                      onClick={() => setListingFilter(filter)}
+                      className={`px-4 py-2 rounded-full text-sm font-medium border ${
+                        listingFilter === filter
+                          ? 'bg-blue-900 text-white border-blue-900'
+                          : 'bg-white text-gray-700 border-gray-300 hover:border-blue-900'
+                      }`}
+                    >
+                      {filter}
+                    </button>
+                  ))}
+                </div>
 
-        {tab === 'listings' && (
-          <div className="mt-6">
-            <div className="flex flex-wrap gap-3">
-              {listingFilters.map((filter) => (
-                <button
-                  key={filter}
-                  onClick={() => setListingFilter(filter)}
-                  className={`px-4 py-2 rounded-full text-sm font-medium border ${
-                    listingFilter === filter
-                      ? 'bg-blue-900 text-white border-blue-900'
-                      : 'bg-white text-gray-700 border-gray-300 hover:border-blue-900'
-                  }`}
-                >
-                  {filter}
-                </button>
-              ))}
-            </div>
+                <div className="mt-4 bg-white rounded-2xl border border-gray-200 overflow-x-auto">
+                  <table className="w-full text-left">
+                    <thead className="bg-gray-50 text-sm text-gray-500">
+                      <tr>
+                        <th className="px-4 py-3">Title</th>
+                        <th className="px-4 py-3">Provider</th>
+                        <th className="px-4 py-3">Category</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredListings.map((listing) => {
+                        const status = getStatus(listing)
+                        return (
+                          <tr key={listing.id} className="border-t border-gray-200">
+                            <td className="px-4 py-3 font-medium text-gray-900">{listing.title}</td>
+                            <td className="px-4 py-3 text-gray-600">{listing.ownerName}</td>
+                            <td className="px-4 py-3 text-gray-600">{listing.category}</td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`px-3 py-1 rounded-full text-xs font-semibold ${badgeClass(
+                                  status
+                                )}`}
+                              >
+                                {status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex gap-4 text-sm font-medium">
+                                {status !== 'Approved' && (
+                                  <button
+                                    onClick={() => setListingStatus(listing.id, 'Approved')}
+                                    className="text-green-700 hover:underline"
+                                  >
+                                    Approve
+                                  </button>
+                                )}
+                                {status !== 'Rejected' && (
+                                  <button
+                                    onClick={() => setListingStatus(listing.id, 'Rejected')}
+                                    className="text-yellow-700 hover:underline"
+                                  >
+                                    Reject
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => deleteListing(listing.id)}
+                                  className="text-red-600 hover:underline"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
 
-            <div className="mt-4 bg-white rounded-2xl border border-gray-200 overflow-x-auto">
-              <table className="w-full text-left">
-                <thead className="bg-gray-50 text-sm text-gray-500">
-                  <tr>
-                    <th className="px-4 py-3">Title</th>
-                    <th className="px-4 py-3">Provider</th>
-                    <th className="px-4 py-3">Category</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredListings.map((listing) => (
-                    <tr key={listing.id} className="border-t border-gray-200">
-                      <td className="px-4 py-3 font-medium text-gray-900">{listing.title}</td>
-                      <td className="px-4 py-3 text-gray-600">{listing.provider}</td>
-                      <td className="px-4 py-3 text-gray-600">{listing.category}</td>
-                      <td className="px-4 py-3">
-                        <span className={`px-3 py-1 rounded-full text-xs font-semibold ${badgeClass(listing.status)}`}>
-                          {listing.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex gap-4 text-sm font-medium">
-                          {listing.status !== 'Approved' && (
-                            <button
-                              onClick={() => setListingStatus(listing.id, 'Approved')}
-                              className="text-green-700 hover:underline"
-                            >
-                              Approve
-                            </button>
-                          )}
-                          {listing.status !== 'Rejected' && (
-                            <button
-                              onClick={() => setListingStatus(listing.id, 'Rejected')}
-                              className="text-yellow-700 hover:underline"
-                            >
-                              Reject
-                            </button>
-                          )}
+                  {filteredListings.length === 0 && (
+                    <p className="p-8 text-center text-gray-600">
+                      No listings found in this category.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {tab === 'reviews' && (
+              <div className="mt-6 bg-white rounded-2xl border border-gray-200 overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-gray-50 text-sm text-gray-500">
+                    <tr>
+                      <th className="px-4 py-3">Author</th>
+                      <th className="px-4 py-3">Role</th>
+                      <th className="px-4 py-3">Review</th>
+                      <th className="px-4 py-3">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {testimonials.map((item) => (
+                      <tr key={item.id} className="border-t border-gray-200">
+                        <td className="px-4 py-3 font-medium text-gray-900">{item.authorName}</td>
+                        <td className="px-4 py-3 text-gray-600">{item.authorRole}</td>
+                        <td className="px-4 py-3 text-gray-700 max-w-md">{item.text}</td>
+                        <td className="px-4 py-3">
                           <button
-                            onClick={() => deleteListing(listing.id)}
-                            className="text-red-600 hover:underline"
+                            onClick={() => deleteReview(item.id)}
+                            className="text-sm font-medium text-red-600 hover:underline"
                           >
                             Delete
                           </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
 
-              {filteredListings.length === 0 && (
-                <p className="p-8 text-center text-gray-600">No listings in this category.</p>
-              )}
-            </div>
-          </div>
+                {testimonials.length === 0 && (
+                  <p className="p-8 text-center text-gray-600">No campus reviews submitted yet.</p>
+                )}
+              </div>
+            )}
+
+            {tab === 'users' && (
+              <div className="mt-6">
+                {usersRestricted && (
+                  <p className="mb-4 p-3 rounded-lg bg-blue-50 text-blue-900 text-sm">
+                    Showing active service providers from skill listings. To view all registered
+                    accounts here, enable admin read access on the <code>users</code> collection in
+                    Firestore Rules.
+                  </p>
+                )}
+                <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
+                  <table className="w-full text-left">
+                    <thead className="bg-gray-50 text-sm text-gray-500">
+                      <tr>
+                        <th className="px-4 py-3">Name</th>
+                        <th className="px-4 py-3">Email</th>
+                        <th className="px-4 py-3">Role</th>
+                        <th className="px-4 py-3">Department</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleUsers.map((u) => (
+                        <tr key={u.id} className="border-t border-gray-200">
+                          <td className="px-4 py-3 font-medium text-gray-900">{u.fullName}</td>
+                          <td className="px-4 py-3 text-gray-600">{u.email}</td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`px-3 py-1 rounded-full text-xs font-semibold ${badgeClass(
+                                u.role
+                              )}`}
+                            >
+                              {u.role}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-gray-600">{u.department || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {visibleUsers.length === 0 && (
+                    <p className="p-8 text-center text-gray-600">No providers or users found yet.</p>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

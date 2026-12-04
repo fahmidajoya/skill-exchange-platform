@@ -53,7 +53,9 @@ function CategorySection() {
               listings={
                 loading || error
                   ? null
-                  : skills.filter((skill) => skill.category === card.title).length
+                  : skills.filter(
+                      (skill) => skill.category === card.title && skill.status !== 'Rejected'
+                    ).length
               }
             />
           ))}

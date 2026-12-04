@@ -1,3 +1,5 @@
+export type ListingStatus = 'Pending' | 'Approved' | 'Rejected'
+
 export type SkillListing = {
   id: string
   title: string
@@ -6,6 +8,19 @@ export type SkillListing = {
   description: string
   ownerId: string
   ownerName: string
+  ownerEmail?: string
+  ownerRole?: string
+  ownerDepartment?: string
+  status?: ListingStatus
+  createdAt: number
+}
+
+export type Testimonial = {
+  id: string
+  text: string
+  authorName: string
+  authorRole: string
+  ownerId: string
   createdAt: number
 }
 

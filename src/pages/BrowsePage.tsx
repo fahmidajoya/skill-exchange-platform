@@ -17,12 +17,16 @@ function BrowsePage() {
 
   const text = searchText.trim().toLowerCase()
 
-  const filteredSkills = skills.filter((skill) => {
+  const visibleSkills = skills.filter((skill) => skill.status !== 'Rejected')
+
+  const filteredSkills = visibleSkills.filter((skill) => {
     const matchesCategory = selectedCategory === 'All' || skill.category === selectedCategory
     const matchesSearch =
       text === '' ||
       skill.title.toLowerCase().includes(text) ||
       skill.ownerName.toLowerCase().includes(text) ||
+      skill.category.toLowerCase().includes(text) ||
+      (skill.ownerDepartment ?? '').toLowerCase().includes(text) ||
       (skill.description ?? '').toLowerCase().includes(text)
 
     return matchesCategory && matchesSearch
@@ -39,7 +43,7 @@ function BrowsePage() {
     content = <p className="mt-8 text-gray-600">Loading services...</p>
   } else if (error) {
     content = <p className="mt-8 p-3 rounded-lg bg-red-50 text-red-700 text-sm">{error}</p>
-  } else if (skills.length === 0) {
+  } else if (visibleSkills.length === 0) {
     content = (
       <div className="mt-8 p-10 bg-white rounded-2xl border border-gray-200 text-center">
         <p className="text-lg font-medium text-gray-900">No services have been added yet</p>
